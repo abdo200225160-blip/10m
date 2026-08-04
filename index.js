@@ -41,12 +41,22 @@ async function joinVoice() {
 }
 
 async function leaveVoice() {
-  if (voiceConnection) {
-    try {
+  try {
+    if (voiceConnection) {
       voiceConnection.destroy();
+      voiceConnection = null;
+    }
+
+    // طريقة إضافية للتأكيد إنه طلع
+    const guild = client.guilds.cache.get(GUILD_ID);
+    if (guild && guild.members.me?.voice?.channel) {
+      await guild.members.me.voice.disconnect();
+      console.log(`[${new Date().toLocaleTimeString()}] طلع من الروم (disconnect)`);
+    } else {
       console.log(`[${new Date().toLocaleTimeString()}] طلع من الروم`);
-    } catch {}
-    voiceConnection = null;
+    }
+  } catch (err) {
+    console.log("خطأ في الطلوع:", err.message);
   }
 }
 
@@ -56,6 +66,7 @@ async function cycle() {
     await joinVoice();
 
     // يجلس 10 دقائق
+    console.log("جالس 10 دقائق...");
     await new Promise(resolve => setTimeout(resolve, 10 * 60 * 1000));
 
     // يطلع
