@@ -1,124 +1,79 @@
 const { Client } = require('discord.js-selfbot-v13');
-const { joinVoiceChannel, VoiceConnectionStatus, entersState } = require('@discordjs/voice');
-const express = require("express");
+const { joinVoiceChannel, getVoiceConnection } = require('@discordjs/voice');
+const express = require('express');
 
-const client = new Client();
+// --- 1. إعداد سيرفر Web لإبقاء الخدمة نشطة على Render ---
 const app = express();
-
-app.listen(process.env.PORT || 2000, () => {
-  console.log('Server is running');
-});
+const PORT = process.env.PORT || 3000;
 
 app.get('/', (req, res) => {
-  res.send(`<center><h1>Voice Cycle Running</h1></center>`);
+    res.send('Selfbot Voice Manager is running 24/7!');
 });
 
-let voiceConnection = null;
-let isJoining = false;
+app.listen(PORT, () => {
+    console.log(`[HTTP] Web server running on port ${PORT}`);
+});
 
-async function joinVoice() {
-  if (isJoining) return false;
-  isJoining = true;
+// --- 2. إعدادات السيلف بوت ---
+const client = new Client({
+    checkUpdate: false // لإيقاف إشعارات التحديث في الكونسول
+});
 
-  try {
-    const channel = await client.channels.fetch(process.env.channel);
-    if (!channel) {
-      console.log("ما لقيت الروم");
-      isJoining = false;
-      return false;
+// يفضل وضع هذه البيانات في متغيرات البيئة (Environment Variables) في Render
+const TOKEN = process.env.DISCORD_TOKEN || 'ضع_توكن_الحساب_الشخصي_هنا';
+const GUILD_ID = process.env.GUILD_ID || 'ضع_آيدي_السيرفر_هنا';
+const VOICE_CHANNEL_ID = process.env.VOICE_CHANNEL_ID || 'ضع_آيدي_القناة_الصوتية_هنا';
+
+// المدد الزمنية بالملي ثانية
+const STAY_DURATION = 10 * 60 * 1000; // 10 دقائق للبقاء في القناة
+const WAIT_DURATION = 2 * 60 * 60 * 1000; // ساعتان (120 دقيقة) انتظار بعد الخروج
+
+function startVoiceCycle() {
+    console.log(`[${new Date().toLocaleTimeString()}] جاري الاتصال بالقناة الصوتية...`);
+
+    const guild = client.guilds.cache.get(GUILD_ID);
+    if (!guild) {
+        console.error('خطأ: لم يتم العثور على السيرفر! تحقق من صحة GUILD_ID');
+        return;
     }
 
-    // تنظيف أي اتصال قديم
-    if (voiceConnection) {
-      try { voiceConnection.destroy(); } catch {}
-      voiceConnection = null;
+    try {
+        const connection = joinVoiceChannel({
+            channelId: VOICE_CHANNEL_ID,
+            guildId: GUILD_ID,
+            adapterCreator: guild.voiceAdapterCreator,
+            selfDeaf: true, // كتم الصوت للحساب
+            selfMute: true
+        });
+
+        console.log(`[${new Date().toLocaleTimeString()}] تم الدخول بنجاح! سيبقى الحساب لمدة 10 دقائق.`);
+
+        // 1. الخروج بعد 10 دقائق من الدخول
+        setTimeout(() => {
+            const currentConnection = getVoiceConnection(GUILD_ID);
+            if (currentConnection) {
+                currentConnection.destroy();
+                console.log(`[${new Date().toLocaleTimeString()}] تم الخروج من القناة الصوتية. تبدأ الآن فترة الانتظار (ساعتان)...`);
+            }
+
+            // 2. الانتظار ساعتين كاملتين من لحظة الخروج قبل الدخول مجدداً
+            setTimeout(() => {
+                startVoiceCycle();
+            }, WAIT_DURATION);
+
+        }, STAY_DURATION);
+
+    } catch (error) {
+        console.error('حدث خطأ أثناء الاتصال بالقناة الصوتية:', error);
+        // إعادة المحاولة بعد 5 دقائق في حال حدوث خطأ مفاجئ
+        setTimeout(startVoiceCycle, 5 * 60 * 1000);
     }
-
-    voiceConnection = joinVoiceChannel({
-      channelId: channel.id,
-      guildId: process.env.guild,
-      selfMute: false,
-      selfDeaf: true, // أحياناً يساعد على رندر
-      adapterCreator: channel.guild.voiceAdapterCreator
-    });
-
-    await entersState(voiceConnection, VoiceConnectionStatus.Ready, 30_000);
-    console.log(`[${new Date().toLocaleTimeString()}] دخل الروم بنجاح`);
-    isJoining = false;
-    return true;
-
-  } catch (error) {
-    console.log('خطأ في الدخول:', error.message);
-    if (voiceConnection) {
-      try { voiceConnection.destroy(); } catch {}
-      voiceConnection = null;
-    }
-    isJoining = false;
-    return false;
-  }
-}
-
-async function leaveVoice() {
-  try {
-    if (voiceConnection) {
-      try { voiceConnection.destroy(); } catch {}
-      voiceConnection = null;
-    }
-
-    const guild = client.guilds.cache.get(process.env.guild);
-    if (guild) {
-      try {
-        const me = guild.members.me || await guild.members.fetch(client.user.id);
-        if (me?.voice?.channel) {
-          await me.voice.setChannel(null);
-          console.log(`[${new Date().toLocaleTimeString()}] طلع من الروم بنجاح`);
-          return;
-        }
-      } catch (e) {}
-    }
-
-    console.log(`[${new Date().toLocaleTimeString()}] حاول يطلع`);
-  } catch (err) {
-    console.log('خطأ في الطلوع:', err.message);
-  }
-}
-
-async function cycle() {
-  while (true) {
-    let joined = false;
-    let attempts = 0;
-
-    // يحاول يدخل إلى 5 مرات
-    while (!joined && attempts < 5) {
-      attempts++;
-      console.log(`محاولة الدخول رقم ${attempts}...`);
-      joined = await joinVoice();
-      if (!joined) {
-        await new Promise(resolve => setTimeout(resolve, 15 * 1000)); // يستنى 15 ثانية بين المحاولات
-      }
-    }
-
-    if (joined) {
-      console.log(`[${new Date().toLocaleTimeString()}] جالس 10 دقائق...`);
-      await new Promise(resolve => setTimeout(resolve, 10 * 60 * 1000));
-      
-      // يطلع
-      await leaveVoice();
-    } else {
-      console.log("فشل الدخول بعد عدة محاولات، بحاول بعد دقيقتين...");
-      await new Promise(resolve => setTimeout(resolve, 2 * 60 * 1000));
-      continue;
-    }
-
-    // يستنى ساعتين
-    console.log(`[${new Date().toLocaleTimeString()}] بينتظر ساعتين...`);
-    await new Promise(resolve => setTimeout(resolve, 2 * 60 * 60 * 1000));
-  }
 }
 
 client.on('ready', () => {
-  console.log(`${client.user.username} is ready!`);
-  cycle();
+    console.log(`[Selfbot] تم تسجيل الدخول بنجاح بحساب: ${client.user.tag}`);
+    // بدء الدورة الأولى فور إقلاع البوت
+    startVoiceCycle();
 });
 
-client.login(process.env.token);
+client.login(TOKEN);
