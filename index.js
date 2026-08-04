@@ -2,61 +2,63 @@ const { Client } = require('discord.js-selfbot-v13');
 const { joinVoiceChannel, getVoiceConnection } = require('@discordjs/voice');
 const express = require('express');
 
-// --- 1. إعداد سيرفر Web لإبقاء الخدمة نشطة على Render ---
+// --- 1. خادم Web لبيئة Render ---
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.get('/', (req, res) => {
-    res.send('Selfbot Voice Manager is running 24/7!');
+    res.send('Selfbot Voice Manager is online!');
 });
 
 app.listen(PORT, () => {
-    console.log(`[HTTP] Web server running on port ${PORT}`);
+    console.log(`[Web] Server listening on port ${PORT}`);
 });
 
-// --- 2. إعدادات السيلف بوت ---
+// --- 2. إعداد السيلف بوت ---
 const client = new Client({
-    checkUpdate: false // لإيقاف إشعارات التحديث في الكونسول
+    checkUpdate: false
 });
 
-// يفضل وضع هذه البيانات في متغيرات البيئة (Environment Variables) في Render
-const TOKEN = process.env.DISCORD_TOKEN || 'ضع_توكن_الحساب_الشخصي_هنا';
-const GUILD_ID = process.env.GUILD_ID || 'ضع_آيدي_السيرفر_هنا';
-const VOICE_CHANNEL_ID = process.env.VOICE_CHANNEL_ID || 'ضع_آيدي_القناة_الصوتية_هنا';
+// معالجة ونظافة التوكن من أي مسافات زائدة أو علامات تنصيص متسربة
+const RAW_TOKEN = process.env.DISCORD_TOKEN || 'ضع_التوكن_هنا_إذا_لم_تستخدم_Environment_Variables';
+const TOKEN = RAW_TOKEN.trim().replace(/^["']|["']$/g, '');
 
-// المدد الزمنية بالملي ثانية
-const STAY_DURATION = 10 * 60 * 1000; // 10 دقائق للبقاء في القناة
-const WAIT_DURATION = 2 * 60 * 60 * 1000; // ساعتان (120 دقيقة) انتظار بعد الخروج
+const GUILD_ID = (process.env.GUILD_ID || 'ضع_آيدي_السيرفر_هنا').trim();
+const VOICE_CHANNEL_ID = (process.env.VOICE_CHANNEL_ID || 'ضع_آيدي_القناة_الصوتية_هنا').trim();
+
+// المدد الزمنية
+const STAY_DURATION = 10 * 60 * 1000; // 10 دقائق
+const WAIT_DURATION = 2 * 60 * 60 * 1000; // ساعتان (120 دقيقة)
 
 function startVoiceCycle() {
-    console.log(`[${new Date().toLocaleTimeString()}] جاري الاتصال بالقناة الصوتية...`);
+    console.log(`[${new Date().toLocaleTimeString()}] جاري الدخول للقناة الصوتية...`);
 
     const guild = client.guilds.cache.get(GUILD_ID);
     if (!guild) {
-        console.error('خطأ: لم يتم العثور على السيرفر! تحقق من صحة GUILD_ID');
+        console.error(`❌ لم يتم العثور على السيرفر ID: ${GUILD_ID}`);
         return;
     }
 
     try {
-        const connection = joinVoiceChannel({
+        joinVoiceChannel({
             channelId: VOICE_CHANNEL_ID,
             guildId: GUILD_ID,
             adapterCreator: guild.voiceAdapterCreator,
-            selfDeaf: true, // كتم الصوت للحساب
+            selfDeaf: true,
             selfMute: true
         });
 
-        console.log(`[${new Date().toLocaleTimeString()}] تم الدخول بنجاح! سيبقى الحساب لمدة 10 دقائق.`);
+        console.log(`[${new Date().toLocaleTimeString()}] ✅ تم الانضمام بنجاح! سيمكث 10 دقائق.`);
 
-        // 1. الخروج بعد 10 دقائق من الدخول
+        // الخروج بعد 10 دقائق
         setTimeout(() => {
             const currentConnection = getVoiceConnection(GUILD_ID);
             if (currentConnection) {
                 currentConnection.destroy();
-                console.log(`[${new Date().toLocaleTimeString()}] تم الخروج من القناة الصوتية. تبدأ الآن فترة الانتظار (ساعتان)...`);
+                console.log(`[${new Date().toLocaleTimeString()}] 🚪 تم الخروج. بدء فترة الانتظار (ساعتان)...`);
             }
 
-            // 2. الانتظار ساعتين كاملتين من لحظة الخروج قبل الدخول مجدداً
+            // إعادة الدخول بعد ساعتين من لحظة الخروج
             setTimeout(() => {
                 startVoiceCycle();
             }, WAIT_DURATION);
@@ -64,16 +66,21 @@ function startVoiceCycle() {
         }, STAY_DURATION);
 
     } catch (error) {
-        console.error('حدث خطأ أثناء الاتصال بالقناة الصوتية:', error);
-        // إعادة المحاولة بعد 5 دقائق في حال حدوث خطأ مفاجئ
+        console.error('❌ حدث خطأ أثناء الاتصال بالروم الصوتية:', error.message);
+        // إعادة المحاولة بعد 5 دقائق في حال الفشل
         setTimeout(startVoiceCycle, 5 * 60 * 1000);
     }
 }
 
 client.on('ready', () => {
-    console.log(`[Selfbot] تم تسجيل الدخول بنجاح بحساب: ${client.user.tag}`);
-    // بدء الدورة الأولى فور إقلاع البوت
+    console.log(`[Selfbot] ✅ تم تسجيل الدخول بنجاح باسم: ${client.user.tag}`);
     startVoiceCycle();
 });
 
-client.login(TOKEN);
+// تسجيل الدخول مع التقاط خطأ التوكن
+client.login(TOKEN).catch(err => {
+    console.error('❌ فشل تسجيل الدخول! السبب:', err.message);
+    console.error('💡 تأكد من التالي:');
+    console.error('1. التوكن المستخرج هو توكن حساب شخصي (User Token) وليس توكن بوت رسمي.');
+    console.error('2. لم تقم بتسجيل الخروج من الحساب في المتصفح بعد استخراج التوكن.');
+});
