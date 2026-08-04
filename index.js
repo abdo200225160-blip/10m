@@ -10,7 +10,7 @@ app.listen(process.env.PORT || 2000, () => {
 });
 
 app.get('/', (req, res) => {
-  res.send(`<center><h1>Bot Cycle ON!</h1></center>`);
+  res.send(`<center><h1>Voice Cycle Running</h1></center>`);
 });
 
 let voiceConnection = null;
@@ -28,7 +28,6 @@ async function joinVoice() {
       return false;
     }
 
-    // نمسح أي اتصال قديم
     if (voiceConnection) {
       try { voiceConnection.destroy(); } catch {}
       voiceConnection = null;
@@ -57,19 +56,17 @@ async function joinVoice() {
 
 async function leaveVoice() {
   try {
-    // الطريقة الأولى
     if (voiceConnection) {
       voiceConnection.destroy();
       voiceConnection = null;
     }
 
-    // الطريقة الثانية (أقوى مع الـ selfbot)
     const guild = client.guilds.cache.get(process.env.guild);
     if (guild) {
       const me = guild.members.me || await guild.members.fetch(client.user.id);
-      if (me && me.voice && me.voice.channel) {
-        await me.voice.setChannel(null); // هذا أهم سطر
-        console.log(`[${new Date().toLocaleTimeString()}] طلع من الروم بنجاح (setChannel null)`);
+      if (me?.voice?.channel) {
+        await me.voice.setChannel(null);
+        console.log(`[${new Date().toLocaleTimeString()}] طلع من الروم بنجاح`);
         return;
       }
     }
@@ -86,9 +83,8 @@ async function cycle() {
 
     if (joined) {
       console.log(`[${new Date().toLocaleTimeString()}] جالس 10 دقائق...`);
-      await new Promise(resolve => setTimeout(resolve, 10 * 60 * 1000));
+      await new Promise(resolve => setTimeout(resolve, 10 * 60 * 1000)); // 10 دقائق
     } else {
-      // لو ما دخل، يستنى شوي ويجرب مرة ثانية
       console.log("ما قدر يدخل، بحاول بعد دقيقة...");
       await new Promise(resolve => setTimeout(resolve, 60 * 1000));
       continue;
@@ -99,7 +95,7 @@ async function cycle() {
 
     // يستنى ساعتين
     console.log(`[${new Date().toLocaleTimeString()}] بينتظر ساعتين...`);
-    await new Promise(resolve => setTimeout(resolve, 2 * 60 * 60 * 1000));
+    await new Promise(resolve => setTimeout(resolve, 2 * 60 * 60 * 1000)); // ساعتين
   }
 }
 
