@@ -1,20 +1,31 @@
 const { Client } = require('discord.js-selfbot-v13');
 const { joinVoiceChannel, VoiceConnectionStatus, entersState } = require('@discordjs/voice');
+const express = require("express");
 
 const client = new Client();
+const app = express();
 
-const TOKEN = process.env.token;
-const CHANNEL_ID = process.env.channel;
-const GUILD_ID = process.env.guild;
+app.listen(process.env.PORT || 2000, () => {
+  console.log('Server is running');
+});
+
+app.get('/', (req, res) => {
+  res.send(`<center><h1>Bot Cycle ON!</h1></center>`);
+});
 
 let voiceConnection = null;
+let isJoining = false;
 
 async function joinVoice() {
+  if (isJoining) return false;
+  isJoining = true;
+
   try {
-    const channel = await client.channels.fetch(CHANNEL_ID);
+    const channel = await client.channels.fetch(process.env.channel);
     if (!channel) {
       console.log("ما لقيت الروم");
-      return;
+      isJoining = false;
+      return false;
     }
 
     // نمسح أي اتصال قديم
@@ -25,49 +36,63 @@ async function joinVoice() {
 
     voiceConnection = joinVoiceChannel({
       channelId: channel.id,
-      guildId: GUILD_ID,
+      guildId: process.env.guild,
       selfMute: false,
       selfDeaf: false,
       adapterCreator: channel.guild.voiceAdapterCreator
     });
 
-    await entersState(voiceConnection, VoiceConnectionStatus.Ready, 15_000);
-    console.log(`[${new Date().toLocaleTimeString()}] دخل الروم الصوتي`);
+    await entersState(voiceConnection, VoiceConnectionStatus.Ready, 20_000);
+    console.log(`[${new Date().toLocaleTimeString()}] دخل الروم بنجاح`);
+    isJoining = false;
+    return true;
 
   } catch (error) {
-    console.log("خطأ في الدخول:", error.message);
+    console.log('خطأ في الدخول:', error.message);
     voiceConnection = null;
+    isJoining = false;
+    return false;
   }
 }
 
 async function leaveVoice() {
   try {
+    // الطريقة الأولى
     if (voiceConnection) {
       voiceConnection.destroy();
       voiceConnection = null;
     }
 
-    // طريقة إضافية للتأكيد إنه طلع
-    const guild = client.guilds.cache.get(GUILD_ID);
-    if (guild && guild.members.me?.voice?.channel) {
-      await guild.members.me.voice.disconnect();
-      console.log(`[${new Date().toLocaleTimeString()}] طلع من الروم (disconnect)`);
-    } else {
-      console.log(`[${new Date().toLocaleTimeString()}] طلع من الروم`);
+    // الطريقة الثانية (أقوى مع الـ selfbot)
+    const guild = client.guilds.cache.get(process.env.guild);
+    if (guild) {
+      const me = guild.members.me || await guild.members.fetch(client.user.id);
+      if (me && me.voice && me.voice.channel) {
+        await me.voice.setChannel(null); // هذا أهم سطر
+        console.log(`[${new Date().toLocaleTimeString()}] طلع من الروم بنجاح (setChannel null)`);
+        return;
+      }
     }
+
+    console.log(`[${new Date().toLocaleTimeString()}] حاول يطلع`);
   } catch (err) {
-    console.log("خطأ في الطلوع:", err.message);
+    console.log('خطأ في الطلوع:', err.message);
   }
 }
 
 async function cycle() {
   while (true) {
-    // يدخل
-    await joinVoice();
+    const joined = await joinVoice();
 
-    // يجلس 10 دقائق
-    console.log("جالس 10 دقائق...");
-    await new Promise(resolve => setTimeout(resolve, 10 * 60 * 1000));
+    if (joined) {
+      console.log(`[${new Date().toLocaleTimeString()}] جالس 10 دقائق...`);
+      await new Promise(resolve => setTimeout(resolve, 10 * 60 * 1000));
+    } else {
+      // لو ما دخل، يستنى شوي ويجرب مرة ثانية
+      console.log("ما قدر يدخل، بحاول بعد دقيقة...");
+      await new Promise(resolve => setTimeout(resolve, 60 * 1000));
+      continue;
+    }
 
     // يطلع
     await leaveVoice();
@@ -79,8 +104,8 @@ async function cycle() {
 }
 
 client.on('ready', () => {
-  console.log(`${client.user.username} جاهز`);
+  console.log(`${client.user.username} is ready!`);
   cycle();
 });
 
-client.login(TOKEN);
+client.login(process.env.token);
