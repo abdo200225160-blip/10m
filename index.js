@@ -28,6 +28,7 @@ async function joinVoice() {
       return false;
     }
 
+    // تنظيف أي اتصال قديم
     if (voiceConnection) {
       try { voiceConnection.destroy(); } catch {}
       voiceConnection = null;
@@ -37,18 +38,21 @@ async function joinVoice() {
       channelId: channel.id,
       guildId: process.env.guild,
       selfMute: false,
-      selfDeaf: false,
+      selfDeaf: true, // أحياناً يساعد على رندر
       adapterCreator: channel.guild.voiceAdapterCreator
     });
 
-    await entersState(voiceConnection, VoiceConnectionStatus.Ready, 20_000);
+    await entersState(voiceConnection, VoiceConnectionStatus.Ready, 30_000);
     console.log(`[${new Date().toLocaleTimeString()}] دخل الروم بنجاح`);
     isJoining = false;
     return true;
 
   } catch (error) {
     console.log('خطأ في الدخول:', error.message);
-    voiceConnection = null;
+    if (voiceConnection) {
+      try { voiceConnection.destroy(); } catch {}
+      voiceConnection = null;
+    }
     isJoining = false;
     return false;
   }
@@ -57,18 +61,20 @@ async function joinVoice() {
 async function leaveVoice() {
   try {
     if (voiceConnection) {
-      voiceConnection.destroy();
+      try { voiceConnection.destroy(); } catch {}
       voiceConnection = null;
     }
 
     const guild = client.guilds.cache.get(process.env.guild);
     if (guild) {
-      const me = guild.members.me || await guild.members.fetch(client.user.id);
-      if (me?.voice?.channel) {
-        await me.voice.setChannel(null);
-        console.log(`[${new Date().toLocaleTimeString()}] طلع من الروم بنجاح`);
-        return;
-      }
+      try {
+        const me = guild.members.me || await guild.members.fetch(client.user.id);
+        if (me?.voice?.channel) {
+          await me.voice.setChannel(null);
+          console.log(`[${new Date().toLocaleTimeString()}] طلع من الروم بنجاح`);
+          return;
+        }
+      } catch (e) {}
     }
 
     console.log(`[${new Date().toLocaleTimeString()}] حاول يطلع`);
@@ -79,23 +85,34 @@ async function leaveVoice() {
 
 async function cycle() {
   while (true) {
-    const joined = await joinVoice();
+    let joined = false;
+    let attempts = 0;
+
+    // يحاول يدخل إلى 5 مرات
+    while (!joined && attempts < 5) {
+      attempts++;
+      console.log(`محاولة الدخول رقم ${attempts}...`);
+      joined = await joinVoice();
+      if (!joined) {
+        await new Promise(resolve => setTimeout(resolve, 15 * 1000)); // يستنى 15 ثانية بين المحاولات
+      }
+    }
 
     if (joined) {
       console.log(`[${new Date().toLocaleTimeString()}] جالس 10 دقائق...`);
-      await new Promise(resolve => setTimeout(resolve, 10 * 60 * 1000)); // 10 دقائق
+      await new Promise(resolve => setTimeout(resolve, 10 * 60 * 1000));
+      
+      // يطلع
+      await leaveVoice();
     } else {
-      console.log("ما قدر يدخل، بحاول بعد دقيقة...");
-      await new Promise(resolve => setTimeout(resolve, 60 * 1000));
+      console.log("فشل الدخول بعد عدة محاولات، بحاول بعد دقيقتين...");
+      await new Promise(resolve => setTimeout(resolve, 2 * 60 * 1000));
       continue;
     }
 
-    // يطلع
-    await leaveVoice();
-
     // يستنى ساعتين
     console.log(`[${new Date().toLocaleTimeString()}] بينتظر ساعتين...`);
-    await new Promise(resolve => setTimeout(resolve, 2 * 60 * 60 * 1000)); // ساعتين
+    await new Promise(resolve => setTimeout(resolve, 2 * 60 * 60 * 1000));
   }
 }
 
